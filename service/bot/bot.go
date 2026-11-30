@@ -17,7 +17,6 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/disgolink/v4/disgolink"
 	"github.com/disgoorg/lavaqueue-plugin"
-	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/topi314/tint"
 
@@ -35,8 +34,6 @@ func New(cfg Config, version string, commit string) (*Bot, error) {
 		Commit:  commit,
 		ctx:     ctx,
 		cancel:  cancel,
-		invites: map[snowflake.ID]map[string]int{},
-		used:    map[snowflake.ID]map[snowflake.ID]string{},
 		states:  map[string]time.Time{},
 	}
 
@@ -105,11 +102,6 @@ type Bot struct {
 	ctx        context.Context
 	cancel     context.CancelFunc
 	httpServer *http.Server
-
-	inviteMu sync.Mutex
-	invites  map[snowflake.ID]map[string]int
-	usedMu   sync.Mutex
-	used     map[snowflake.ID]map[snowflake.ID]string
 
 	stateMu sync.Mutex
 	states  map[string]time.Time

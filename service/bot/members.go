@@ -33,76 +33,7 @@ var leaveMessages = []string{
 	"${user}(${user_tag}) sprinted away!",
 }
 
-func (b *Bot) cacheGuildInvites(guildID snowflake.ID) {
-	perms, err := b.Discord.Rest.GetGuildMemberPermissions(guildID, b.Discord.ApplicationID)
-	if err != nil || !perms.Has(discord.PermissionManageGuild) {
-		return
-	}
-	invites, err := b.Discord.Rest.GetGuildInvites(guildID)
-	if err != nil {
-		slog.Debug("failed to cache invites", slog.String("guild", guildID.String()), tint.Err(err))
-		return
-	}
-	cached := make(map[string]int, len(invites))
-	for _, invite := range invites {
-		cached[invite.Code] = invite.Uses
-	}
-	b.inviteMu.Lock()
-	b.invites[guildID] = cached
-	b.inviteMu.Unlock()
-}
-
-func (b *Bot) rememberInvite(guildID snowflake.ID, code string, uses int) {
-	b.inviteMu.Lock()
-	defer b.inviteMu.Unlock()
-	if b.invites[guildID] == nil {
-		b.invites[guildID] = map[string]int{}
-	}
-	b.invites[guildID][code] = uses
-}
-
-func (b *Bot) forgetInvite(guildID snowflake.ID, code string) {
-	b.inviteMu.Lock()
-	defer b.inviteMu.Unlock()
-	delete(b.invites[guildID], code)
-}
-
-func (b *Bot) usedInvite(guildID snowflake.ID) (string, bool) {
-	perms, err := b.Discord.Rest.GetGuildMemberPermissions(guildID, b.Discord.ApplicationID)
-	if err != nil || !perms.Has(discord.PermissionManageGuild) {
-		return "", false
-	}
-	current, err := b.Discord.Rest.GetGuildInvites(guildID)
-	if err != nil {
-		return "", false
-	}
-	b.inviteMu.Lock()
-	defer b.inviteMu.Unlock()
-	cached := b.invites[guildID]
-	if cached == nil {
-		cached = map[string]int{}
-		b.invites[guildID] = cached
-	}
-	var used string
-	for _, invite := range current {
-		if old, ok := cached[invite.Code]; ok && invite.Uses > old {
-			used = invite.Code
-		}
-		cached[invite.Code] = invite.Uses
-	}
-	return used, used != ""
-}
-
 func (b *Bot) onMemberJoin(e *events.GuildMemberJoin) {
-	code, ok := b.usedInvite(e.GuildID)
-	if ok {
-		b.usedMu.Lock()
-		if b.used[e.GuildID] == nil {
-			b.used[e.GuildID] = map[snowflake.ID]string{}
-		}
-		b.used[e.GuildID][e.Member.User.ID] = code
-		b.usedMu.Unlock()
-	}
 	settings, err := b.guild(context.Background(), e.GuildID)
 	if err != nil {
 		return
@@ -111,27 +42,19 @@ func (b *Bot) onMemberJoin(e *events.GuildMemberJoin) {
 		b.restoreRoles(e.GuildID, e.Member.User.ID)
 	}
 	if settings.JoinMessagesEnabled {
-		inviteCode := "unknown"
-		inviteLink := "unknown"
-		if ok {
-			inviteCode = code
-			inviteLink = discord.InviteURL(code)
-		}
 		b.sendAnnouncement(e.GuildID, storedID(settings.AnnouncementChannelID), replacePlaceholders(settings.JoinMessage, map[string]string{
 			"random_join_message": joinMessages[rand.Intn(len(joinMessages))],
 			"user":                e.Member.User.Mention(),
 			"user_tag":            e.Member.User.Tag(),
 			"user_name":           e.Member.User.Username,
-			"invite_code":         inviteCode,
-			"invite_link":         inviteLink,
+			// Invites are no longer tracked; existing messages may still use these placeholders.
+			"invite_code": "unknown",
+			"invite_link": "unknown",
 		}))
 	}
 }
 
 func (b *Bot) onMemberLeave(e *events.GuildMemberLeave) {
-	b.usedMu.Lock()
-	delete(b.used[e.GuildID], e.User.ID)
-	b.usedMu.Unlock()
 	settings, err := b.guild(context.Background(), e.GuildID)
 	if err != nil || !settings.LeaveMessagesEnabled {
 		return

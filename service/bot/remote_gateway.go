@@ -56,7 +56,7 @@ func (g *remoteGateway) LastSequenceReceived() *int { return nil }
 func (g *remoteGateway) ResumeURL() *string { return nil }
 
 func (g *remoteGateway) Intents() gateway.Intents {
-	return gateway.IntentGuilds | gateway.IntentGuildVoiceStates | gateway.IntentGuildMembers | gateway.IntentGuildInvites
+	return gateway.IntentGuilds | gateway.IntentGuildVoiceStates | gateway.IntentGuildMembers
 }
 
 func (g *remoteGateway) Open(context.Context) error {

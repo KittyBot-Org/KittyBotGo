@@ -102,14 +102,16 @@ func (g *Gateway) Start() error {
 	}
 	concurrency := max(gatewayBot.SessionStartLimit.MaxConcurrency, 1)
 
+	intents := gateway.IntentGuilds | gateway.IntentGuildVoiceStates
+	if g.Config.Gateway.PrivilegedIntents {
+		intents |= gateway.IntentGuildMembers
+	} else {
+		slog.Warn("privileged intents disabled, member join/leave/update events will not be received")
+	}
+
 	gatewayOpts := []gateway.ConfigOpt{
 		gateway.WithEnableRawEvents(true),
-		gateway.WithIntents(
-			gateway.IntentGuilds,
-			gateway.IntentGuildVoiceStates,
-			gateway.IntentGuildMembers,
-			gateway.IntentGuildInvites,
-		),
+		gateway.WithIntents(intents),
 	}
 	gatewayURL := gatewayBot.URL
 	if g.Config.Gateway.GatewayURL != "" {

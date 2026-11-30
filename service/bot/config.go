@@ -35,7 +35,6 @@ func (c Config) String() string {
 type BotConfig struct {
 	SyncCommands bool           `toml:"sync_commands"`
 	GuildIDs     []snowflake.ID `toml:"guild_ids"`
-	GatewayURL   string         `toml:"gateway_url"`
 	RestURL      string         `toml:"rest_url"`
 	Token        string         `toml:"token"`
 	Secret       string         `toml:"secret"`
@@ -45,10 +44,9 @@ type BotConfig struct {
 }
 
 func (c BotConfig) String() string {
-	return fmt.Sprintf("\n  SyncCommands: %t\n  GuildIDs: %v\n  GatewayURL: %s\n  RestURL: %s\n  Token: %s\n  Secret: %s\n  DevIDs: %v\n  NATSURL: %s\n  CacheURL: %s\n",
+	return fmt.Sprintf("\n  SyncCommands: %t\n  GuildIDs: %v\n  RestURL: %s\n  Token: %s\n  Secret: %s\n  DevIDs: %v\n  NATSURL: %s\n  CacheURL: %s\n",
 		c.SyncCommands,
 		c.GuildIDs,
-		c.GatewayURL,
 		c.RestURL,
 		strings.Repeat("*", len(c.Token)),
 		strings.Repeat("*", len(c.Secret)),

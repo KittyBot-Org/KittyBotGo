@@ -25,25 +25,6 @@ func (b *Bot) OnDiscordEvent(event bot.Event) {
 		}
 		slog.Debug("received voice state update")
 		b.Lavalink.OnVoiceStateUpdate(context.Background(), e.VoiceState.GuildID, e.VoiceState.ChannelID, e.VoiceState.SessionID)
-	case *events.GuildReady:
-		go b.cacheGuildInvites(e.GuildID)
-	case *events.GuildJoin:
-		go b.cacheGuildInvites(e.GuildID)
-	case *events.GuildLeave:
-		b.inviteMu.Lock()
-		delete(b.invites, e.GuildID)
-		b.inviteMu.Unlock()
-		b.usedMu.Lock()
-		delete(b.used, e.GuildID)
-		b.usedMu.Unlock()
-	case *events.InviteCreate:
-		if e.GuildID != nil {
-			b.rememberInvite(*e.GuildID, e.Code, e.Uses)
-		}
-	case *events.InviteDelete:
-		if e.GuildID != nil {
-			b.forgetInvite(*e.GuildID, e.Code)
-		}
 	case *events.GuildMemberJoin:
 		b.onMemberJoin(e)
 	case *events.GuildMemberLeave:
