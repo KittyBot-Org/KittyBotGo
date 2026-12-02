@@ -27,14 +27,17 @@ func Createf(format string, a ...any) discord.MessageCreate {
 }
 
 func CreateErr(message string, err error, a ...any) discord.MessageCreate {
-	return CreateError(message + ": " + err.Error())
+	return CreateError(fmt.Sprintf(message, a...) + ": " + err.Error())
 }
 
 func CreateError(message string, a ...any) discord.MessageCreate {
+	if len(a) > 0 {
+		message = fmt.Sprintf(message, a...)
+	}
 	return discord.MessageCreate{
 		Embeds: []discord.Embed{
 			{
-				Description: fmt.Sprintf(message, a...),
+				Description: message,
 				Color:       DangerColor,
 			},
 		},

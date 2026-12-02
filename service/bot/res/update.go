@@ -23,14 +23,17 @@ func Updatef(format string, a ...any) discord.MessageUpdate {
 }
 
 func UpdateErr(message string, err error, a ...any) discord.MessageUpdate {
-	return UpdateError(message + ": " + err.Error())
+	return UpdateError(fmt.Sprintf(message, a...) + ": " + err.Error())
 }
 
 func UpdateError(message string, a ...any) discord.MessageUpdate {
+	if len(a) > 0 {
+		message = fmt.Sprintf(message, a...)
+	}
 	return discord.MessageUpdate{
 		Embeds: &[]discord.Embed{
 			{
-				Description: fmt.Sprintf(message, a...),
+				Description: message,
 				Color:       DangerColor,
 			},
 		},

@@ -19,7 +19,7 @@ import (
 )
 
 func main() {
-	cfgPath := flag.String("config", "config.gateway.toml","path to config file")
+	cfgPath := flag.String("config", "config.gateway.toml", "path to config file")
 	flag.Parse()
 
 	slog.Info("Gateway is starting...", slog.String("config", *cfgPath))

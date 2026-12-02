@@ -53,14 +53,15 @@ func main() {
 
 	b, err := bot.New(cfg, Version, Commit)
 	if err != nil {
-		slog.Error("Failed to create bot: %v", err)
+		slog.Error("failed to create bot", tint.Err(err))
+		return
 	}
 	defer b.Close()
 
 	b.Discord.AddEventListeners(commands.New(b))
 
 	if err = b.Start(commands.Commands); err != nil {
-		slog.Error("Failed to start bot: %v", err)
+		slog.Error("failed to start bot", tint.Err(err))
 		return
 	}
 
