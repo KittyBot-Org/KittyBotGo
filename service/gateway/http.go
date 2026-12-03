@@ -14,6 +14,7 @@ func (g *Gateway) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/self", g.getSelf)
 	mux.HandleFunc("GET /api/guilds", g.getGuilds)
+	mux.HandleFunc("GET /api/guilds/count", g.getGuildsCount)
 	mux.HandleFunc("GET /api/guilds/{id}", g.getGuild)
 	mux.HandleFunc("GET /api/channels/{channelId}", g.getChannel)
 	mux.HandleFunc("GET /api/guilds/{id}/channels/{channelId}", g.getGuildChannel)
@@ -37,6 +38,12 @@ func (g *Gateway) getGuilds(w http.ResponseWriter, _ *http.Request) {
 		guilds = append(guilds, guild)
 	}
 	writeJSON(w, guilds)
+}
+
+func (g *Gateway) getGuildsCount(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, struct {
+		Count int `json:"count"`
+	}{Count: g.cache.GuildsLen()})
 }
 
 func (g *Gateway) getGuild(w http.ResponseWriter, r *http.Request) {

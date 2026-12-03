@@ -9,12 +9,12 @@ import (
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/disgo/rest"
 
-	"github.com/kittybot-org/kittybotgo/service/bot/res"
+	"github.com/kittybot-org/kittybotgo/service/bot/ui"
 )
 
 var adminCommand = discord.SlashCommandCreate{
-	Name:                     "admin",
-	Description:              "Moderation commands",
+	Name:        "admin",
+	Description: "Moderation commands",
 	Options: []discord.ApplicationCommandOption{
 		discord.ApplicationCommandOptionSubCommandGroup{
 			Name:        "ban",
@@ -39,36 +39,36 @@ var adminCommand = discord.SlashCommandCreate{
 
 func (c *commands) OnAdminBanAdd(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	if !hasPerm(e, discord.PermissionBanMembers) {
-		return e.CreateMessage(res.CreateError("You need the Ban Members permission"))
+		return e.CreateMessage(ui.CreateError("You need the Ban Members permission"))
 	}
 	user := data.User("user")
 	if err := c.Discord.Rest.AddBan(*e.GuildID(), user.ID, time.Hour*24, reasonOpt(data)...); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to ban that user", err))
+		return e.CreateMessage(ui.CreateErr("Failed to ban that user", err))
 	}
-	return e.CreateMessage(res.Createf("Banned %s", user.Mention()))
+	return e.CreateMessage(ui.Createf("Banned %s", user.Mention()))
 }
 
 func (c *commands) OnAdminBanRemove(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	if !hasPerm(e, discord.PermissionBanMembers) {
-		return e.CreateMessage(res.CreateError("You need the Ban Members permission"))
+		return e.CreateMessage(ui.CreateError("You need the Ban Members permission"))
 	}
 	user := data.User("user")
 	if err := c.Discord.Rest.DeleteBan(*e.GuildID(), user.ID); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to unban that user", err))
+		return e.CreateMessage(ui.CreateErr("Failed to unban that user", err))
 	}
-	return e.CreateMessage(res.Createf("Unbanned %s", user.Mention()))
+	return e.CreateMessage(ui.Createf("Unbanned %s", user.Mention()))
 }
 
 func (c *commands) OnAdminBanList(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	if !hasPerm(e, discord.PermissionBanMembers) {
-		return e.CreateMessage(res.CreateError("You need the Ban Members permission"))
+		return e.CreateMessage(ui.CreateError("You need the Ban Members permission"))
 	}
 	bans, err := c.Discord.Rest.GetBans(*e.GuildID(), 0, 0, 100)
 	if err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to list bans", err))
+		return e.CreateMessage(ui.CreateErr("Failed to list bans", err))
 	}
 	if len(bans) == 0 {
-		return e.CreateMessage(res.Create("No bans"))
+		return e.CreateMessage(ui.Create("No bans"))
 	}
 	var lines []string
 	for _, ban := range bans {
@@ -78,18 +78,18 @@ func (c *commands) OnAdminBanList(_ discord.SlashCommandInteractionData, e *hand
 		}
 		lines = append(lines, fmt.Sprintf("%s - %s", ban.User.Tag(), reason))
 	}
-	return e.CreateMessage(res.Create(strings.Join(lines, "\n")))
+	return e.CreateMessage(ui.Create(strings.Join(lines, "\n")))
 }
 
 func (c *commands) OnAdminKick(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	if !hasPerm(e, discord.PermissionKickMembers) {
-		return e.CreateMessage(res.CreateError("You need the Kick Members permission"))
+		return e.CreateMessage(ui.CreateError("You need the Kick Members permission"))
 	}
 	user := data.User("user")
 	if err := c.Discord.Rest.RemoveMember(*e.GuildID(), user.ID, reasonOpt(data)...); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to kick that user", err))
+		return e.CreateMessage(ui.CreateErr("Failed to kick that user", err))
 	}
-	return e.CreateMessage(res.Createf("Kicked %s", user.Mention()))
+	return e.CreateMessage(ui.Createf("Kicked %s", user.Mention()))
 }
 
 func hasPerm(e *handler.CommandEvent, perm discord.Permissions) bool {

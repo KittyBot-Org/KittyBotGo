@@ -7,7 +7,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
 
-	"github.com/kittybot-org/kittybotgo/service/bot/res"
+	"github.com/kittybot-org/kittybotgo/service/bot/ui"
 )
 
 var infoCommand = discord.SlashCommandCreate{
@@ -30,16 +30,13 @@ var infoCommand = discord.SlashCommandCreate{
 }
 
 func (c *commands) OnInfoHelp(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	return e.CreateMessage(res.Create(commandList()))
+	return e.CreateMessage(ui.Create(commandList()))
 }
 
 func (c *commands) OnInfoInfo(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	user, _ := c.Discord.Caches.SelfUser()
-	guilds := 0
-	for range c.Discord.Caches.Guilds() {
-		guilds++
-	}
-	return e.CreateMessage(res.Createf("%s\nVersion: `%s`\nCommit: `%s`\nGuilds: `%d`\nSupport: %s", user.Tag(), c.Version, c.Commit, guilds, c.Config.Dashboard.SupportInvite))
+	guilds := c.Discord.Caches.GuildsLen()
+	return e.CreateMessage(ui.Createf("%s\nVersion: `%s`\nCommit: `%s`\nGuilds: `%d`\nSupport: %s", user.Tag(), c.Version, c.Commit, guilds, c.Config.Dashboard.SupportInvite))
 }
 
 func (c *commands) OnInfoAvatar(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -47,47 +44,47 @@ func (c *commands) OnInfoAvatar(data discord.SlashCommandInteractionData, e *han
 	if option, ok := data.OptUser("user"); ok {
 		user = option
 	}
-	return e.CreateMessage(res.Create(user.EffectiveAvatarURL()))
+	return e.CreateMessage(ui.Create(user.EffectiveAvatarURL()))
 }
 
 func (c *commands) OnInfoServerIcon(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	guild, ok := c.Discord.Caches.Guild(*e.GuildID())
 	if !ok || guild.Icon == nil {
-		return e.CreateMessage(res.CreateError("This server has no icon"))
+		return e.CreateMessage(ui.CreateError("This server has no icon"))
 	}
-	return e.CreateMessage(res.Create(*guild.IconURL()))
+	return e.CreateMessage(ui.Create(*guild.IconURL()))
 }
 
 func (c *commands) OnInfoServerBanner(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	guild, ok := c.Discord.Caches.Guild(*e.GuildID())
 	if !ok || guild.Banner == nil {
-		return e.CreateMessage(res.CreateError("This server has no banner"))
+		return e.CreateMessage(ui.CreateError("This server has no banner"))
 	}
-	return e.CreateMessage(res.Create(*guild.BannerURL()))
+	return e.CreateMessage(ui.Create(*guild.BannerURL()))
 }
 
 func (c *commands) OnInfoUptime(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	return e.CreateMessage(res.Createf("Up for %s", time.Since(c.Started).Round(time.Second)))
+	return e.CreateMessage(ui.Createf("Up for %s", time.Since(c.Started).Round(time.Second)))
 }
 
 func (c *commands) OnInfoVote(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	expiry, err := c.Database.VoteExpiry(e.Ctx, int64(e.User().ID))
 	if err != nil || !expiry.Valid || time.Now().After(expiry.Time) {
-		return e.CreateMessage(res.Createf("You have no active vote. %s", c.Config.Dashboard.VoteURL))
+		return e.CreateMessage(ui.Createf("You have no active vote. %s", c.Config.Dashboard.VoteURL))
 	}
-	return e.CreateMessage(res.Createf("Your vote lasts until %s", expiry.Time.Format(time.RFC822)))
+	return e.CreateMessage(ui.Createf("Your vote lasts until %s", expiry.Time.Format(time.RFC822)))
 }
 
 func (c *commands) OnInfoPrivacy(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	return e.CreateMessage(res.Create(c.Config.Dashboard.PrivacyURL))
+	return e.CreateMessage(ui.Create(c.Config.Dashboard.PrivacyURL))
 }
 
 func (c *commands) OnInfoCommands(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	return e.CreateMessage(res.Create(commandList()))
+	return e.CreateMessage(ui.Create(commandList()))
 }
 
 func (c *commands) OnInfoDashboard(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	return e.CreateMessage(res.Create(c.Config.Dashboard.OriginURL))
+	return e.CreateMessage(ui.Create(c.Config.Dashboard.OriginURL))
 }
 
 func commandList() string {

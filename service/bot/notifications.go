@@ -11,6 +11,7 @@ import (
 	"github.com/topi314/tint"
 
 	"github.com/kittybot-org/kittybotgo/service/bot/db/dbsqlc"
+	"github.com/kittybot-org/kittybotgo/service/bot/ui"
 )
 
 func (b *Bot) scheduleNotifications() {
@@ -33,14 +34,13 @@ func (b *Bot) sendDueNotifications() {
 		return
 	}
 	for _, notification := range notifications {
-		_, err := b.Discord.Rest.CreateMessage(snowflake.ID(notification.ChannelID), discord.MessageCreate{
-			Content: discord.UserMention(snowflake.ID(notification.UserID)),
-			Embeds: []discord.Embed{{
-				Title:       "Notification",
-				Description: notification.Content,
-				Color:       0x5c5fea,
-			}},
-		})
+		userID := snowflake.ID(notification.UserID)
+		create := ui.CreateComponents(ui.Container(ui.PrimaryColor,
+			discord.NewTextDisplayf(ui.Icon(ui.IconBell)+" **Notification** for %s\n%s", discord.UserMention(userID), notification.Content),
+		))
+		// Only ping the user the notification is for, not anyone mentioned in its content.
+		create.AllowedMentions = &discord.AllowedMentions{Users: []snowflake.ID{userID}}
+		_, err := b.Discord.Rest.CreateMessage(snowflake.ID(notification.ChannelID), create)
 		if err != nil {
 			slog.Error("failed to send notification", tint.Err(err))
 		}

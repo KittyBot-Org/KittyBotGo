@@ -9,7 +9,7 @@ import (
 	"github.com/disgoorg/lavaqueue-plugin"
 	"go.gopad.dev/fuzzysearch/fuzzy"
 
-	"github.com/kittybot-org/kittybotgo/service/bot/res"
+	"github.com/kittybot-org/kittybotgo/service/bot/ui"
 )
 
 var queueCommand = discord.SlashCommandCreate{
@@ -72,23 +72,23 @@ func (c *commands) OnQueueShow(data discord.SlashCommandInteractionData, e *hand
 	player := c.Lavalink.ExistingPlayer(*e.GuildID())
 	queue, err := lavaqueue.GetQueue(e.Ctx, player.Node, *e.GuildID())
 	if err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to get queue", err))
+		return e.CreateMessage(ui.CreateErr("Failed to get queue", err))
 	}
 
 	if len(queue.Tracks) == 0 {
-		return e.CreateMessage(res.Create("The queue is empty"))
+		return e.CreateMessage(ui.Create("The queue is empty"))
 	}
 
 	content := fmt.Sprintf("Queue(`%d`):\n", len(queue.Tracks))
 	for i, track := range queue.Tracks {
-		line := fmt.Sprintf("%d. %s\n", i+1, res.FormatTrack(track, 0))
+		line := fmt.Sprintf("%d. %s\n", i+1, ui.FormatTrack(track, 0))
 		if len([]rune(content))+len([]rune(line)) > 2000 {
 			break
 		}
 		content += line
 	}
 
-	return e.CreateMessage(res.Create(content))
+	return e.CreateMessage(ui.Create(content))
 }
 
 func (c *commands) OnQueueType(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -98,39 +98,37 @@ func (c *commands) OnQueueType(data discord.SlashCommandInteractionData, e *hand
 	if _, err := lavaqueue.UpdateQueue(e.Ctx, player.Node, *e.GuildID(), lavaqueue.QueueUpdate{
 		Type: &queueType,
 	}); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to update player", err))
+		return e.CreateMessage(ui.CreateErr("Failed to update player", err))
 	}
 
 	var emoji string
 	switch queueType {
 	case lavaqueue.QueueTypeNormal:
-		emoji = "➡️"
+		emoji = ui.Icon(ui.IconPlay)
 	case lavaqueue.QueueTypeRepeatTrack:
 		emoji = "🔂"
 	case lavaqueue.QueueTypeRepeatQueue:
 		emoji = "🔁"
 	}
-	return e.CreateMessage(discord.MessageCreate{
-		Content: fmt.Sprintf("%s Queuetype changed to: %s", emoji, queueType),
-	})
+	return e.CreateMessage(ui.Createf("%s Changed the queue type to `%s`", emoji, queueType))
 }
 
 func (c *commands) OnQueueShuffle(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
 	if err := lavaqueue.ShuffleQueue(e.Ctx, player.Node, *e.GuildID()); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to shuffle queue", err))
+		return e.CreateMessage(ui.CreateErr("Failed to shuffle queue", err))
 	}
 
-	return e.CreateMessage(res.Createf("🔀 Shuffled queue"))
+	return e.CreateMessage(ui.Create(ui.Icon(ui.IconShuffle) + " Shuffled queue"))
 }
 
 func (c *commands) OnQueueClear(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
 	if err := lavaqueue.ClearQueue(e.Ctx, player.Node, *e.GuildID()); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to clear queue", err))
+		return e.CreateMessage(ui.CreateErr("Failed to clear queue", err))
 	}
 
-	return e.CreateMessage(res.Createf("🧹 Cleared queue"))
+	return e.CreateMessage(ui.Create(ui.Icon(ui.IconClear) + " Cleared queue"))
 }
 
 func (c *commands) OnQueueRemove(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -138,10 +136,10 @@ func (c *commands) OnQueueRemove(data discord.SlashCommandInteractionData, e *ha
 
 	player := c.Lavalink.Player(*e.GuildID())
 	if err := lavaqueue.RemoveQueueTrack(e.Ctx, player.Node, *e.GuildID(), trackID); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to remove song", err))
+		return e.CreateMessage(ui.CreateErr("Failed to remove song", err))
 	}
 
-	return e.CreateMessage(res.Createf("Removed song from queue"))
+	return e.CreateMessage(ui.Createf("Removed song from queue"))
 }
 
 type Track lavalink.Track
@@ -167,7 +165,7 @@ func (c *commands) OnQueueAutocomplete(e *handler.AutocompleteEvent) error {
 	choices := make([]discord.AutocompleteChoice, len(ranks))
 	for i, rank := range ranks {
 		choices[i] = discord.AutocompleteChoiceInt{
-			Name:  res.Trim(fmt.Sprintf("%d. %s", i+1, rank.Target.Info.Title), 100),
+			Name:  ui.Trim(fmt.Sprintf("%d. %s", i+1, rank.Target.Info.Title), 100),
 			Value: rank.OriginalIndex,
 		}
 	}

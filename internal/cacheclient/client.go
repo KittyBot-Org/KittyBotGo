@@ -54,18 +54,43 @@ func (c *Client) Guild(guildID snowflake.ID) (discord.CacheGuild, bool) {
 	return guild, true
 }
 
+// Guilds streams the guilds from the gateway cache. Each iteration makes a new request.
 func (c *Client) Guilds() iter.Seq[discord.CacheGuild] {
-	var guilds []discord.CacheGuild
-	if !c.get("/api/guilds", &guilds) {
-		guilds = nil
-	}
 	return func(yield func(discord.CacheGuild) bool) {
-		for _, guild := range guilds {
+		const path = "/api/guilds"
+		response, ok := c.request(path)
+		if !ok {
+			return
+		}
+		defer closeBody(response)
+
+		decoder := json.NewDecoder(response.Body)
+		if _, err := decoder.Token(); err != nil {
+			slog.Error("failed to decode cache response", slog.String("path", path), tint.Err(err))
+			return
+		}
+		for decoder.More() {
+			var guild discord.CacheGuild
+			if err := decoder.Decode(&guild); err != nil {
+				slog.Error("failed to decode cache response", slog.String("path", path), tint.Err(err))
+				return
+			}
 			if !yield(guild) {
 				return
 			}
 		}
 	}
+}
+
+// GuildsLen asks the gateway for the guild count instead of fetching every guild.
+func (c *Client) GuildsLen() int {
+	var body struct {
+		Count int `json:"count"`
+	}
+	if !c.get("/api/guilds/count", &body) {
+		return 0
+	}
+	return body.Count
 }
 
 func (c *Client) AddGuild(discord.CacheGuild) {}
@@ -75,20 +100,12 @@ func (c *Client) RemoveGuild(snowflake.ID) (discord.CacheGuild, bool) {
 }
 
 func (c *Client) Channel(channelID snowflake.ID) (discord.GuildChannel, bool) {
-	response, ok := c.getBytes("/api/channels/" + channelID.String())
-	if !ok {
-		return nil, false
-	}
 	var channel discord.UnmarshalChannel
-	if err := json.Unmarshal(response, &channel); err != nil {
-		slog.Error("failed to decode channel", tint.Err(err))
+	if !c.get("/api/channels/"+channelID.String(), &channel) {
 		return nil, false
 	}
 	guildChannel, ok := channel.Channel.(discord.GuildChannel)
-	if !ok {
-		return nil, false
-	}
-	return guildChannel, true
+	return guildChannel, ok
 }
 
 func (c *Client) AddChannel(discord.GuildChannel) {}
@@ -145,36 +162,43 @@ func (c *Client) MemberPermissionsInChannel(channel discord.GuildChannel, member
 	return body.Permissions
 }
 
+// get decodes the response for path straight from the body into dest.
 func (c *Client) get(path string, dest any) bool {
-	body, ok := c.getBytes(path)
+	response, ok := c.request(path)
 	if !ok {
 		return false
 	}
-	if err := json.Unmarshal(body, dest); err != nil {
+	defer closeBody(response)
+	if err := json.NewDecoder(response.Body).Decode(dest); err != nil {
 		slog.Error("failed to decode cache response", slog.String("path", path), tint.Err(err))
 		return false
 	}
 	return true
 }
 
-func (c *Client) getBytes(path string) ([]byte, bool) {
+// request returns the response for path if it has status 200. Callers must close it with closeBody.
+func (c *Client) request(path string) (*http.Response, bool) {
 	response, err := c.http.Get(c.base + path)
 	if err != nil {
 		slog.Error("cache request failed", slog.String("path", path), tint.Err(err))
 		return nil, false
 	}
-	defer response.Body.Close()
-	if response.StatusCode == http.StatusNotFound {
-		return nil, false
+	if response.StatusCode == http.StatusOK {
+		return response, true
 	}
-	body, err := io.ReadAll(response.Body)
-	if err != nil {
-		slog.Error("failed to read cache response", slog.String("path", path), tint.Err(err))
-		return nil, false
-	}
-	if response.StatusCode != http.StatusOK {
+	defer closeBody(response)
+	if response.StatusCode != http.StatusNotFound {
+		body, _ := io.ReadAll(io.LimitReader(response.Body, maxErrorBody))
 		slog.Error("cache request failed", slog.String("path", path), slog.Int("status", response.StatusCode), slog.String("body", string(body)))
-		return nil, false
 	}
-	return body, true
+	return nil, false
+}
+
+// maxErrorBody caps how much of an error response gets logged.
+const maxErrorBody = 1 << 10
+
+// closeBody drains what is left of the body so the connection can be reused, then closes it.
+func closeBody(response *http.Response) {
+	_, _ = io.Copy(io.Discard, response.Body)
+	_ = response.Body.Close()
 }

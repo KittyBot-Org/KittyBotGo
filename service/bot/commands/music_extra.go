@@ -1,13 +1,15 @@
 package commands
 
 import (
+	"fmt"
+
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/disgolink/v4/disgolink"
 	"github.com/disgoorg/disgolink/v4/lavalink"
 	"github.com/disgoorg/lavaqueue-plugin"
 
-	"github.com/kittybot-org/kittybotgo/service/bot/res"
+	"github.com/kittybot-org/kittybotgo/service/bot/ui"
 )
 
 func (c *commands) OnPlayerForward(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -21,7 +23,7 @@ func (c *commands) OnPlayerRewind(data discord.SlashCommandInteractionData, e *h
 func (c *commands) seekBy(e *handler.CommandEvent, delta lavalink.Duration) error {
 	player := c.Lavalink.Player(*e.GuildID())
 	if player.Track == nil {
-		return e.CreateMessage(res.CreateError("There is no song playing right now."))
+		return e.CreateMessage(ui.CreateError("There is no song playing right now."))
 	}
 	newPos := player.Position() + delta
 	if newPos < 0 {
@@ -29,18 +31,22 @@ func (c *commands) seekBy(e *handler.CommandEvent, delta lavalink.Duration) erro
 	}
 	if newPos >= player.Track.Info.Length && !player.Track.Info.IsStream {
 		track, err := lavaqueue.QueueNextTrack(e.Ctx, player.Node, *e.GuildID(), 1)
-		if err != nil {
-			return e.CreateMessage(res.CreateErr("Failed to skip to the next song", err))
+		if err != nil && !isNotFound(err) {
+			return e.CreateMessage(ui.CreateErr("Failed to skip to the next song", err))
 		}
 		if track == nil {
-			return e.CreateMessage(res.Create("Skipped to the end of the song."))
+			// The queue is empty, so let the current song run out instead.
+			if err = player.Update(e.Ctx, disgolink.WithPosition(player.Track.Info.Length)); err != nil {
+				return e.CreateMessage(ui.CreateErr("Failed to seek", err))
+			}
+			return e.CreateMessage(ui.Create(ui.Icon(ui.IconNext) + " Skipped to the end of the song."))
 		}
-		return e.CreateMessage(res.CreatePlayerf("▶ Playing: %s", true, res.FormatTrack(*track, 0)))
+		return e.CreateMessage(ui.CreatePlayer(playing(*track)))
 	}
 	if err := player.Update(e.Ctx, disgolink.WithPosition(newPos)); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to seek", err))
+		return e.CreateMessage(ui.CreateErr("Failed to seek", err))
 	}
-	return e.CreateMessage(res.CreatePlayerf("Seeked to %s.", false, res.FormatDuration(newPos)))
+	return e.CreateMessage(ui.CreatePlayer(ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconSeek)+" Seeked to %s.", ui.FormatDuration(newPos)), Paused: player.Paused}))
 }
 
 func (c *commands) OnFilterEqualizer(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -157,7 +163,7 @@ func (c *commands) OnFilterClear(_ discord.SlashCommandInteractionData, e *handl
 func (c *commands) applyFilters(e *handler.CommandEvent, filters lavalink.Filters, name string) error {
 	player := c.Lavalink.Player(*e.GuildID())
 	if err := player.Update(e.Ctx, disgolink.WithFilters(filters)); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to set the filter", err))
+		return e.CreateMessage(ui.CreateErr("Failed to set the filter", err))
 	}
-	return e.CreateMessage(res.CreatePlayerf("Set the %s filter.", false, name))
+	return e.CreateMessage(ui.CreatePlayer(ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconFilter)+" Set the %s filter.", name), Paused: player.Paused}))
 }

@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kittybot-org/kittybotgo/service/bot/db/dbsqlc"
-	"github.com/kittybot-org/kittybotgo/service/bot/res"
+	"github.com/kittybot-org/kittybotgo/service/bot/ui"
 )
 
 var commandNamePattern = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
@@ -55,7 +55,7 @@ var tagsCommand = discord.SlashCommandCreate{
 func (c *commands) OnTagCreate(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	name := strings.ToLower(data.String("name"))
 	if !commandNamePattern.MatchString(name) {
-		return e.CreateMessage(res.CreateError("Tag names must be 1-32 characters of a-z, 0-9, _ or -"))
+		return e.CreateMessage(ui.CreateError("Tag names must be 1-32 characters of a-z, 0-9, _ or -"))
 	}
 	if err := c.Database.CreateTag(e.Ctx, dbsqlc.CreateTagParams{
 		Name:    name,
@@ -63,20 +63,20 @@ func (c *commands) OnTagCreate(data discord.SlashCommandInteractionData, e *hand
 		UserID:  int64(e.User().ID),
 		Content: data.String("content"),
 	}); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to create that tag", err))
+		return e.CreateMessage(ui.CreateErr("Failed to create that tag", err))
 	}
-	return e.CreateMessage(res.Createf("Created tag `%s`", name))
+	return e.CreateMessage(ui.Createf("Created tag `%s`", name))
 }
 
 func (c *commands) OnTagDelete(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	tag, err := c.Database.DeleteTag(e.Ctx, dbsqlc.DeleteTagParams{GuildID: int64(*e.GuildID()), Name: data.String("name")})
 	if err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to delete that tag", err))
+		return e.CreateMessage(ui.CreateErr("Failed to delete that tag", err))
 	}
 	if tag.CommandID > 0 {
 		_ = c.Discord.Rest.DeleteGuildCommand(c.Discord.ApplicationID, *e.GuildID(), snowflake.ID(tag.CommandID))
 	}
-	return e.CreateMessage(res.Createf("Deleted tag `%s`", tag.Name))
+	return e.CreateMessage(ui.Createf("Deleted tag `%s`", tag.Name))
 }
 
 func (c *commands) OnTagEdit(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -85,32 +85,32 @@ func (c *commands) OnTagEdit(data discord.SlashCommandInteractionData, e *handle
 		Name:    data.String("name"),
 		Content: data.String("content"),
 	}); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to edit that tag", err))
+		return e.CreateMessage(ui.CreateErr("Failed to edit that tag", err))
 	}
-	return e.CreateMessage(res.Createf("Updated tag `%s`", data.String("name")))
+	return e.CreateMessage(ui.Createf("Updated tag `%s`", data.String("name")))
 }
 
 func (c *commands) OnTagInfo(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	tag, err := c.ownedTag(e, data.String("name"), false)
 	if err != nil {
-		return e.CreateMessage(res.CreateError(err.Error()))
+		return e.CreateMessage(ui.CreateError(err.Error()))
 	}
-	return e.CreateMessage(res.Createf("Name: `%s`\nOwner: %s\nCreated: %s\nPublished: `%t`\n\n%s", tag.Name, discord.UserMention(snowflake.ID(tag.UserID)), tag.CreatedAt.Time.Format("2006-01-02 15:04"), tag.CommandID > 0, tag.Content))
+	return e.CreateMessage(ui.Createf("Name: `%s`\nOwner: %s\nCreated: %s\nPublished: `%t`\n\n%s", tag.Name, discord.UserMention(snowflake.ID(tag.UserID)), tag.CreatedAt.Time.Format("2006-01-02 15:04"), tag.CommandID > 0, tag.Content))
 }
 
 func (c *commands) OnTagList(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	tags, err := c.Database.ListTags(e.Ctx, int64(*e.GuildID()))
 	if err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to list tags", err))
+		return e.CreateMessage(ui.CreateErr("Failed to list tags", err))
 	}
 	if len(tags) == 0 {
-		return e.CreateMessage(res.Create("No tags"))
+		return e.CreateMessage(ui.Create("No tags"))
 	}
 	var names []string
 	for _, tag := range tags {
 		names = append(names, tag.Name)
 	}
-	return e.CreateMessage(res.Create(strings.Join(names, ", ")))
+	return e.CreateMessage(ui.Create(strings.Join(names, ", ")))
 }
 
 func (c *commands) OnTagSearch(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -119,66 +119,66 @@ func (c *commands) OnTagSearch(data discord.SlashCommandInteractionData, e *hand
 		Query:   pgtype.Text{String: data.String("query"), Valid: true},
 	})
 	if err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to search tags", err))
+		return e.CreateMessage(ui.CreateErr("Failed to search tags", err))
 	}
 	if len(tags) == 0 {
-		return e.CreateMessage(res.Create("No tags matched"))
+		return e.CreateMessage(ui.Create("No tags matched"))
 	}
 	var names []string
 	for _, tag := range tags {
 		names = append(names, tag.Name)
 	}
-	return e.CreateMessage(res.Create(strings.Join(names, ", ")))
+	return e.CreateMessage(ui.Create(strings.Join(names, ", ")))
 }
 
 func (c *commands) OnTagPublish(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	if !hasPerm(e, discord.PermissionManageGuild) {
-		return e.CreateMessage(res.CreateError("You need the Manage Server permission to publish tags"))
+		return e.CreateMessage(ui.CreateError("You need the Manage Server permission to publish tags"))
 	}
 	tag, err := c.ownedTag(e, data.String("name"), false)
 	if err != nil {
-		return e.CreateMessage(res.CreateError(err.Error()))
+		return e.CreateMessage(ui.CreateError(err.Error()))
 	}
 	if !commandNamePattern.MatchString(tag.Name) {
-		return e.CreateMessage(res.CreateError("That tag name cannot be a slash command"))
+		return e.CreateMessage(ui.CreateError("That tag name cannot be a slash command"))
 	}
 	command, err := c.Discord.Rest.CreateGuildCommand(c.Discord.ApplicationID, *e.GuildID(), discord.SlashCommandCreate{
 		Name:        tag.Name,
 		Description: data.String("description"),
 	})
 	if err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to publish that tag", err))
+		return e.CreateMessage(ui.CreateErr("Failed to publish that tag", err))
 	}
 	if err := c.Database.SetTagCommandID(e.Ctx, dbsqlc.SetTagCommandIDParams{ID: tag.ID, CommandID: int64(command.ID())}); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to store the published command", err))
+		return e.CreateMessage(ui.CreateErr("Failed to store the published command", err))
 	}
-	return e.CreateMessage(res.Createf("Published `/%s`", tag.Name))
+	return e.CreateMessage(ui.Createf("Published `/%s`", tag.Name))
 }
 
 func (c *commands) OnTagUnpublish(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	if !hasPerm(e, discord.PermissionManageGuild) {
-		return e.CreateMessage(res.CreateError("You need the Manage Server permission to unpublish tags"))
+		return e.CreateMessage(ui.CreateError("You need the Manage Server permission to unpublish tags"))
 	}
 	tag, err := c.ownedTag(e, data.String("name"), false)
 	if err != nil {
-		return e.CreateMessage(res.CreateError(err.Error()))
+		return e.CreateMessage(ui.CreateError(err.Error()))
 	}
 	if tag.CommandID <= 0 {
-		return e.CreateMessage(res.CreateError("That tag is not published"))
+		return e.CreateMessage(ui.CreateError("That tag is not published"))
 	}
 	if err := c.Discord.Rest.DeleteGuildCommand(c.Discord.ApplicationID, *e.GuildID(), snowflake.ID(tag.CommandID)); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to unpublish that tag", err))
+		return e.CreateMessage(ui.CreateErr("Failed to unpublish that tag", err))
 	}
 	if err := c.Database.SetTagCommandID(e.Ctx, dbsqlc.SetTagCommandIDParams{ID: tag.ID, CommandID: -1}); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to update that tag", err))
+		return e.CreateMessage(ui.CreateErr("Failed to update that tag", err))
 	}
-	return e.CreateMessage(res.Createf("Unpublished `%s`", tag.Name))
+	return e.CreateMessage(ui.Createf("Unpublished `%s`", tag.Name))
 }
 
 func (c *commands) OnTagSend(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	tag, err := c.ownedTag(e, data.String("name"), false)
 	if err != nil {
-		return e.CreateMessage(res.CreateError(err.Error()))
+		return e.CreateMessage(ui.CreateError(err.Error()))
 	}
 	return e.CreateMessage(discord.MessageCreate{Content: tag.Content})
 }

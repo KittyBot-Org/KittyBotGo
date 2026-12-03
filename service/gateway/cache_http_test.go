@@ -51,6 +51,9 @@ func TestCacheHTTP(t *testing.T) {
 	if guilds != 1 {
 		t.Fatalf("guilds = %d", guilds)
 	}
+	if n := client.GuildsLen(); n != 1 {
+		t.Fatalf("guilds len = %d", n)
+	}
 
 	channel, ok := client.Channel(100)
 	if !ok || channel.GuildID() != 200 || channel.Name() != "voice" {

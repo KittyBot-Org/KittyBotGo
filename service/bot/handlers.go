@@ -38,6 +38,11 @@ func (b *Bot) OnDiscordEvent(event bot.Event) {
 
 func (b *Bot) OnLavalinkEvent(event disgolink.Event) {
 	switch e := event.(type) {
+	case *disgolink.ReadyEvent:
+		// Not in a goroutine: disgolink reads the node's next message only after this returns,
+		// so the players are back before their resumed events arrive, which disgolink drops for unknown players.
+		b.onLavalinkReady(e)
+
 	case lavaqueue.QueueEndEvent:
 		slog.Info("queue end", slog.String("guild", e.GuildID().String()))
 

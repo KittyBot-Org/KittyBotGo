@@ -1,9 +1,8 @@
 package commands
 
 import (
-	"errors"
 	"fmt"
-	"net/http"
+	"strings"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -13,7 +12,7 @@ import (
 	"github.com/disgoorg/json"
 	"github.com/disgoorg/lavaqueue-plugin"
 
-	"github.com/kittybot-org/kittybotgo/service/bot/res"
+	"github.com/kittybot-org/kittybotgo/service/bot/ui"
 )
 
 var bassBoostLevels = map[string]*lavalink.Equalizer{
@@ -273,101 +272,92 @@ func (c *commands) OnPlayerStatus(_ discord.SlashCommandInteractionData, e *hand
 	player := c.Lavalink.Player(*e.GuildID())
 	queue, err := lavaqueue.GetQueue(e.Ctx, player.Node, *e.GuildID())
 	if err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to get queue", err))
+		return e.CreateMessage(ui.CreateErr("Failed to get queue", err))
 	}
 
 	track := player.Track
 	if track == nil {
-		return e.CreateMessage(res.CreateError("There is no song playing right now."))
+		return e.CreateMessage(ui.CreateError("There is no song playing right now."))
 	}
 
-	embed := discord.NewEmbed().
-		WithTitle("Playing:").
-		WithColor(res.PrimaryColor).
-		WithDescription(res.FormatTrack(*track, player.Position())).
-		AddField("Author:", track.Info.Author, true).
-		AddField("Volume:", fmt.Sprintf("%d%%", player.Volume), true).
-		WithFooterText(fmt.Sprintf("Songs in queue: %d", len(queue.Tracks)))
+	view := nowPlaying(*track, player.Paused)
+	content := view.Content
 
-	if track.Info.ArtworkURL != nil {
-		embed = embed.WithThumbnail(*track.Info.ArtworkURL)
-	}
-
-	if !track.Info.IsStream {
+	if !track.Info.IsStream && track.Info.Length > 0 {
 		bar := [10]string{"▬", "▬", "▬", "▬", "▬", "▬", "▬", "▬", "▬", "▬"}
 		t1 := player.Position()
 		t2 := track.Info.Length
-		p := int(float64(t1) / float64(t2) * 10)
-		bar[p] = "🔘"
-		loopString := ""
-		if queue.Type == lavaqueue.QueueTypeRepeatTrack {
-			loopString = "🔂"
-		} else if queue.Type == lavaqueue.QueueTypeRepeatQueue {
-			loopString = "🔁"
-		}
-		embed.Description += fmt.Sprintf("\n\n%s / %s %s\n%s", res.FormatDuration(t1), res.FormatDuration(t2), loopString, bar)
+		p := min(max(int(float64(t1)/float64(t2)*10), 0), len(bar)-1)
+		bar[p] = ui.Icon(ui.IconKnob)
+		content += fmt.Sprintf("\n`%s` %s `%s`", ui.FormatDuration(t1), strings.Join(bar[:], ""), ui.FormatDuration(t2))
 	}
 
-	create := res.CreatePlayer("", true)
-	create.Embeds = []discord.Embed{embed}
-	return e.CreateMessage(create)
+	loop := ""
+	switch queue.Type {
+	case lavaqueue.QueueTypeRepeatTrack:
+		loop = " · " + ui.Icon(ui.IconRepeatOne) + " Repeating the song"
+	case lavaqueue.QueueTypeRepeatQueue:
+		loop = " · " + ui.Icon(ui.IconRepeat) + " Repeating the queue"
+	}
+	content += fmt.Sprintf("\n-# "+ui.Icon(ui.IconVolume)+" %d%% · %d songs in queue%s", player.Volume, len(queue.Tracks), loop)
+
+	view.Content = content
+	return e.CreateMessage(ui.CreatePlayer(view))
 }
 
 func (c *commands) OnPlayerPause(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
 	if err := player.Update(e.Ctx, disgolink.WithPaused(true)); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to pause the player", err))
+		return e.CreateMessage(ui.CreateErr("Failed to pause the player", err))
 	}
-	return e.CreateMessage(res.CreatePlayer("⏸ Paused the player.", false))
+	return e.CreateMessage(ui.CreatePlayer(ui.Player{Content: ui.Icon(ui.IconPause) + " Paused the player.", Paused: true}))
 }
 
 func (c *commands) OnPlayerResume(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
 	if err := player.Update(e.Ctx, disgolink.WithPaused(false)); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to resume the player", err))
+		return e.CreateMessage(ui.CreateErr("Failed to resume the player", err))
 	}
-	return e.CreateMessage(res.CreatePlayer("▶ Resumed the player.", false))
+	return e.CreateMessage(ui.CreatePlayer(ui.Player{Content: ui.Icon(ui.IconPlay) + " Resumed the player."}))
 }
 
 func (c *commands) OnPlayerStop(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
 	if err := player.Destroy(e.Ctx); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to stop the player", err))
+		return e.CreateMessage(ui.CreateErr("Failed to stop the player", err))
 	}
 
 	if err := c.Discord.UpdateVoiceState(e.Ctx, *e.GuildID(), nil, false, false); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to disconnect from the voice channel", err))
+		return e.CreateMessage(ui.CreateErr("Failed to disconnect from the voice channel", err))
 	}
 
-	return e.CreateMessage(res.Create("⏹ Stopped the player."))
+	return e.CreateMessage(ui.Create(ui.Icon(ui.IconStop) + " Stopped the player."))
 }
 
 func (c *commands) OnPlayerNext(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
 	track, err := lavaqueue.QueueNextTrack(e.Ctx, player.Node, *e.GuildID(), 1)
 	if err != nil {
-		var eErr *lavalink.Error
-		if errors.As(err, &eErr) && eErr.Status == http.StatusNotFound {
-			return e.CreateMessage(res.CreateError("No more songs in queue"))
+		if isNotFound(err) {
+			return e.CreateMessage(ui.CreateError("No more songs in queue"))
 		}
-		return e.CreateMessage(res.CreateErr("Failed to skip to the next song", err))
+		return e.CreateMessage(ui.CreateErr("Failed to skip to the next song", err))
 	}
 
-	return e.CreateMessage(res.CreatePlayerf("▶ Playing: %s", true, res.FormatTrack(*track, 0)))
+	return e.CreateMessage(ui.CreatePlayer(playing(*track)))
 }
 
 func (c *commands) OnPlayerPrevious(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
 	track, err := lavaqueue.QueuePreviousTrack(e.Ctx, player.Node, *e.GuildID(), 1)
 	if err != nil {
-		var eErr *lavalink.Error
-		if errors.As(err, &eErr) && eErr.Status == http.StatusNotFound {
-			return e.CreateMessage(res.CreateError("No songs in history"))
+		if isNotFound(err) {
+			return e.CreateMessage(ui.CreateError("No songs in history"))
 		}
-		return e.CreateMessage(res.CreateErr("Failed to skip to the next song", err))
+		return e.CreateMessage(ui.CreateErr("Failed to skip to the next song", err))
 	}
 
-	return e.CreateMessage(res.CreatePlayerf("▶ Playing: %s", true, res.FormatTrack(*track, 0)))
+	return e.CreateMessage(ui.CreatePlayer(playing(*track)))
 }
 
 func (c *commands) OnPlayerVolume(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -375,9 +365,9 @@ func (c *commands) OnPlayerVolume(data discord.SlashCommandInteractionData, e *h
 	volume := data.Int("volume")
 
 	if err := player.Update(e.Ctx, disgolink.WithVolume(volume)); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to set the volume", err))
+		return e.CreateMessage(ui.CreateErr("Failed to set the volume", err))
 	}
-	return e.CreateMessage(res.CreatePlayerf("🔊 Set the volume to %d%%.", false, volume))
+	return e.CreateMessage(ui.CreatePlayer(ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconVolume)+" Set the volume to %d%%.", volume), Paused: player.Paused}))
 }
 
 func (c *commands) OnPlayerBassBoost(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -388,9 +378,9 @@ func (c *commands) OnPlayerBassBoost(data discord.SlashCommandInteractionData, e
 	filters.Equalizer = bassBoostLevels[level]
 
 	if err := player.Update(e.Ctx, disgolink.WithFilters(filters)); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to set bass boost: %s", err))
+		return e.CreateMessage(ui.CreateErr("Failed to set bass boost", err))
 	}
-	return e.CreateMessage(res.CreatePlayerf("🔊 Set bass boost to %s.", false, level))
+	return e.CreateMessage(ui.CreatePlayer(ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconVolume)+" Set bass boost to %s.", level), Paused: player.Paused}))
 }
 
 func (c *commands) OnPlayerSeek(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -403,60 +393,62 @@ func (c *commands) OnPlayerSeek(data discord.SlashCommandInteractionData, e *han
 
 	newPos := lavalink.Duration(position * duration)
 	if err := player.Update(e.Ctx, disgolink.WithPosition(newPos)); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to seek to %d", err))
+		return e.CreateMessage(ui.CreateErr("Failed to seek", err))
 	}
-	return e.CreateMessage(res.CreatePlayerf("⏩ Seeked to %s.", false, res.FormatDuration(newPos)))
+	return e.CreateMessage(ui.CreatePlayer(ui.Player{Content: fmt.Sprintf(ui.Icon(ui.IconSeek)+" Seeked to %s.", ui.FormatDuration(newPos)), Paused: player.Paused}))
 }
 
 func (c *commands) OnPlayerNextButton(e *handler.ComponentEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
 	track, err := lavaqueue.QueueNextTrack(e.Ctx, player.Node, *e.GuildID(), 1)
 	if err != nil {
-		var eErr *lavalink.Error
-		if errors.As(err, &eErr) && eErr.Status == http.StatusNotFound {
-			return e.CreateMessage(res.CreateError("No more songs in queue"))
+		if isNotFound(err) {
+			return e.CreateMessage(ui.CreateError("No more songs in queue"))
 		}
-		return e.CreateMessage(res.CreateErr("Failed to skip to the next song", err))
+		return e.CreateMessage(ui.CreateErr("Failed to skip to the next song", err))
 	}
 
-	return e.UpdateMessage(res.UpdatePlayerf("▶ Playing: %s", true, res.FormatTrack(*track, 0)))
+	return e.UpdateMessage(ui.UpdatePlayer(playing(*track)))
 }
 
 func (c *commands) OnPlayerPreviousButton(e *handler.ComponentEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
 	track, err := lavaqueue.QueuePreviousTrack(e.Ctx, player.Node, *e.GuildID(), 1)
 	if err != nil {
-		var eErr *lavalink.Error
-		if errors.As(err, &eErr) && eErr.Status == http.StatusNotFound {
-			return e.CreateMessage(res.CreateError("No songs in history"))
+		if isNotFound(err) {
+			return e.CreateMessage(ui.CreateError("No songs in history"))
 		}
-		return e.CreateMessage(res.CreateErr("Failed to skip to the next song", err))
+		return e.CreateMessage(ui.CreateErr("Failed to skip to the next song", err))
 	}
 
-	return e.UpdateMessage(res.UpdatePlayerf("▶ Playing: %s", true, res.FormatTrack(*track, 0)))
+	return e.UpdateMessage(ui.UpdatePlayer(playing(*track)))
 }
 
 func (c *commands) OnPlayerPlayPauseButton(e *handler.ComponentEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
 	paused := !player.Paused
 	if err := player.Update(e.Ctx, disgolink.WithPaused(paused)); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to pause the player", err))
+		return e.CreateMessage(ui.CreateErr("Failed to pause the player", err))
+	}
+	// Keep showing the song, only swap the state and the play/pause button.
+	if track := player.Track; track != nil {
+		return e.UpdateMessage(ui.UpdatePlayer(nowPlaying(*track, paused)))
 	}
 	if paused {
-		return e.UpdateMessage(res.UpdatePlayerf("⏸ Paused the player.", false))
+		return e.UpdateMessage(ui.UpdatePlayer(ui.Player{Content: ui.Icon(ui.IconPause) + " Paused the player.", Paused: true}))
 	}
-	return e.UpdateMessage(res.UpdatePlayerf("▶ Resumed the player.", false))
+	return e.UpdateMessage(ui.UpdatePlayer(ui.Player{Content: ui.Icon(ui.IconPlay) + " Resumed the player."}))
 }
 
 func (c *commands) OnPlayerStopButton(e *handler.ComponentEvent) error {
 	player := c.Lavalink.Player(*e.GuildID())
 	if err := player.Destroy(e.Ctx); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to stop the player", err))
+		return e.CreateMessage(ui.CreateErr("Failed to stop the player", err))
 	}
 
 	if err := c.Discord.UpdateVoiceState(e.Ctx, *e.GuildID(), nil, false, false); err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to disconnect from the voice channel", err))
+		return e.CreateMessage(ui.CreateErr("Failed to disconnect from the voice channel", err))
 	}
 
-	return e.UpdateMessage(res.Update("⏹ Stopped the player."))
+	return e.UpdateMessage(ui.Update(ui.Icon(ui.IconStop) + " Stopped the player."))
 }

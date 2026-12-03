@@ -91,7 +91,7 @@ func (g *Gateway) Start() error {
 		}
 	}()
 
-	gatewayBot, err := g.rest.GetGatewayBot()
+	gatewayBot, err := g.rest.GetGatewayBot(rest.WithCtx(ctx))
 	if err != nil {
 		return fmt.Errorf("get gateway bot: %w", err)
 	}
@@ -128,7 +128,9 @@ func (g *Gateway) Start() error {
 	)
 
 	slog.Info("opening shards", slog.Int("count", shardCount), slog.String("url", gatewayURL))
-	g.shards.Open(ctx)
+	// Shards identify one after another under Discord's identify rate limit, so opening them can take far longer than
+	// the startup timeout. A shard whose open is cancelled is dropped and never retried, so don't give Open a deadline.
+	g.shards.Open(context.Background())
 	return nil
 }
 

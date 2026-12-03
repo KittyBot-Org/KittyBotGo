@@ -1,11 +1,15 @@
 package commands
 
 import (
+	"log/slog"
+
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/disgo/handler/middleware"
+	"github.com/topi314/tint"
 
 	"github.com/kittybot-org/kittybotgo/service/bot"
+	"github.com/kittybot-org/kittybotgo/service/bot/ui"
 )
 
 var Commands = []discord.ApplicationCommandCreate{
@@ -32,6 +36,8 @@ func New(b *bot.Bot) handler.Router {
 	cmds := &commands{b}
 
 	router := handler.New()
+	router.Error(onInteractionError)
+	router.NotFound(onInteractionNotFound)
 	router.Use(middleware.Go)
 	router.SlashCommand("/ping", cmds.OnPing)
 	router.Route("/music", func(r handler.Router) {
@@ -169,4 +175,52 @@ func New(b *bot.Bot) handler.Router {
 	})
 
 	return router
+}
+
+// onInteractionError logs errors returned by interaction handlers with enough context to find the failing command.
+func onInteractionError(e *handler.InteractionEvent, err error) {
+	attrs := []any{
+		slog.Int("type", int(e.Type())),
+		slog.String("user_id", e.User().ID.String()),
+		tint.Err(err),
+	}
+	if guildID := e.GuildID(); guildID != nil {
+		attrs = append(attrs, slog.String("guild_id", guildID.String()))
+	}
+	switch i := e.Interaction.(type) {
+	case discord.ApplicationCommandInteraction:
+		if data, ok := i.Data.(discord.SlashCommandInteractionData); ok {
+			attrs = append(attrs, slog.String("command", data.CommandPath()))
+		} else {
+			attrs = append(attrs, slog.String("command", i.Data.CommandName()))
+		}
+	case discord.AutocompleteInteraction:
+		attrs = append(attrs, slog.String("autocomplete", i.Data.CommandPath()))
+	case discord.ComponentInteraction:
+		attrs = append(attrs, slog.String("custom_id", i.Data.CustomID()))
+	case discord.ModalSubmitInteraction:
+		attrs = append(attrs, slog.String("custom_id", i.Data.CustomID))
+	}
+	slog.Error("error handling interaction", attrs...)
+}
+
+// onInteractionNotFound logs interactions without a matching route and tells the user instead of letting them time out.
+func onInteractionNotFound(e *handler.InteractionEvent) error {
+	var route string
+	switch i := e.Interaction.(type) {
+	case discord.ApplicationCommandInteraction:
+		route = i.Data.CommandName()
+		if data, ok := i.Data.(discord.SlashCommandInteractionData); ok {
+			route = data.CommandPath()
+		}
+	case discord.ComponentInteraction:
+		route = i.Data.CustomID()
+	case discord.ModalSubmitInteraction:
+		route = i.Data.CustomID
+	case discord.AutocompleteInteraction:
+		slog.Warn("no handler for interaction", slog.Int("type", int(e.Type())), slog.String("route", i.Data.CommandPath()))
+		return e.Respond(discord.InteractionResponseTypeAutocompleteResult, discord.AutocompleteResult{Choices: []discord.AutocompleteChoice{}})
+	}
+	slog.Warn("no handler for interaction", slog.Int("type", int(e.Type())), slog.String("route", route))
+	return e.Respond(discord.InteractionResponseTypeCreateMessage, ui.CreateError("This interaction is not supported anymore."))
 }

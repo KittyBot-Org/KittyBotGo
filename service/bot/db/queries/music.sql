@@ -16,9 +16,9 @@ WHERE user_id = $1;
 -- name: SearchPlaylists :many
 SELECT id, name, user_id
 FROM playlists
-WHERE user_id = $1
-ORDER BY strict_word_similarity_dist(name, $2)
-LIMIT $3;
+WHERE user_id = sqlc.arg(user_id)
+ORDER BY sqlc.arg(query)::text <<<-> name
+LIMIT sqlc.arg(result_limit);
 
 -- name: GetPlaylist :one
 SELECT id, name, user_id
@@ -48,9 +48,9 @@ VALUES ($1, $2);
 -- name: SearchPlaylistTracks :many
 SELECT id, playlist_id, position, track
 FROM playlist_tracks
-WHERE playlist_id = $1
-ORDER BY strict_word_similarity_dist(track -> 'info' ->> 'title', $2)
-LIMIT $3;
+WHERE playlist_id = sqlc.arg(playlist_id)
+ORDER BY sqlc.arg(query)::text <<<-> (track -> 'info' ->> 'title')
+LIMIT sqlc.arg(result_limit);
 
 -- name: RemovePlaylistTrack :exec
 DELETE
@@ -74,9 +74,9 @@ WHERE user_id = $1;
 -- name: SearchLikedTracks :many
 SELECT id, user_id, track
 FROM liked_tracks
-WHERE user_id = $1
-ORDER BY strict_word_similarity_dist(track -> 'info' ->> 'title', $2)
-LIMIT $3;
+WHERE user_id = sqlc.arg(user_id)
+ORDER BY sqlc.arg(query)::text <<<-> (track -> 'info' ->> 'title')
+LIMIT sqlc.arg(result_limit);
 
 -- name: ClearLikedTracks :exec
 DELETE
@@ -97,8 +97,9 @@ WHERE user_id = $1
 -- name: UpsertPlayHistory :exec
 INSERT INTO play_histories (user_id, played_at, track)
 VALUES ($1, $2, $3)
-ON CONFLICT (user_id, track) DO UPDATE
-    SET played_at = EXCLUDED.played_at;
+ON CONFLICT (user_id, (COALESCE(track -> 'info' ->> 'uri', track -> 'info' ->> 'identifier'))) DO UPDATE
+    SET played_at = EXCLUDED.played_at,
+        track     = EXCLUDED.track;
 
 -- name: TrimPlayHistory :exec
 DELETE
@@ -118,9 +119,9 @@ WHERE id = $1;
 -- name: SearchPlayHistory :many
 SELECT id, user_id, played_at, track
 FROM play_histories
-WHERE user_id = $1
-ORDER BY strict_word_similarity_dist(track -> 'info' ->> 'title', $2)
-LIMIT $3;
+WHERE user_id = sqlc.arg(user_id)
+ORDER BY sqlc.arg(query)::text <<<-> (track -> 'info' ->> 'title')
+LIMIT sqlc.arg(result_limit);
 
 -- name: SearchPlay :many
 SELECT results.id, results.type, results.name
@@ -135,5 +136,5 @@ FROM (SELECT liked.id, 'liked_track' AS type, liked.track -> 'info' ->> 'title' 
       SELECT histories.id, 'play_history', histories.track -> 'info' ->> 'title'
       FROM play_histories AS histories
       WHERE histories.user_id = sqlc.arg(user_id)) AS results
-ORDER BY strict_word_similarity_dist(results.name, sqlc.arg(query))
+ORDER BY sqlc.arg(query)::text <<<-> results.name
 LIMIT sqlc.arg(result_limit);

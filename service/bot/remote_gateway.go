@@ -19,17 +19,6 @@ import (
 	"github.com/kittybot-org/kittybotgo/internal/otel"
 )
 
-// remoteGateway is a gateway.Gateway that does not open a Discord websocket.
-// Several bot processes can share the one gateway process.
-type remoteGateway struct {
-	nc     *nats.Conn
-	client *bot.Client
-	sub    *nats.Subscription
-
-	mu     sync.Mutex
-	status gateway.Status
-}
-
 func newRemoteGateway(natsURL string) (*remoteGateway, error) {
 	if natsURL == "" {
 		return nil, fmt.Errorf("nats url is required")
@@ -39,6 +28,17 @@ func newRemoteGateway(natsURL string) (*remoteGateway, error) {
 		return nil, fmt.Errorf("connect nats: %w", err)
 	}
 	return &remoteGateway{nc: nc, status: gateway.StatusUnconnected}, nil
+}
+
+// remoteGateway is a gateway.Gateway that does not open a Discord websocket.
+// Several bot processes can share the one gateway process.
+type remoteGateway struct {
+	nc     *nats.Conn
+	client *bot.Client
+	sub    *nats.Subscription
+
+	mu     sync.Mutex
+	status gateway.Status
 }
 
 func (g *remoteGateway) bind(client *bot.Client) {

@@ -4,11 +4,10 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"sync"
 	"time"
-
-	"net/http"
 
 	"github.com/disgoorg/disgo"
 	"github.com/disgoorg/disgo/bot"
@@ -24,6 +23,7 @@ import (
 	"github.com/kittybot-org/kittybotgo/internal/otel"
 	"github.com/kittybot-org/kittybotgo/service/bot/db"
 	"github.com/kittybot-org/kittybotgo/service/bot/db/dbsqlc"
+	"github.com/kittybot-org/kittybotgo/service/bot/ui"
 )
 
 func New(cfg Config, version string, commit string) (*Bot, error) {
@@ -114,6 +114,11 @@ func (b *Bot) Start(commands []discord.ApplicationCommandCreate) error {
 		}
 	}
 
+	// The messages and buttons use the application emojis, so the bot can't run without them.
+	if err := ui.SyncEmojis(b.Discord.Rest, b.Discord.ApplicationID); err != nil {
+		return fmt.Errorf("failed to sync application emojis: %w", err)
+	}
+
 	b.Started = time.Now()
 	b.ConnectLavalinkNodes()
 	go b.scheduleNotifications()
@@ -144,15 +149,29 @@ func (b *Bot) ConnectLavalinkNodes() {
 				sessionID = nodes[nodeIndex].SessionID
 			}
 
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(b.ctx, 10*time.Second)
 			defer cancel()
-			if _, err = b.Lavalink.AddNode(ctx, cfg.ToLavalink(sessionID)); err != nil {
-				slog.Error("failed to add node", tint.Err(err))
+			if _, err := b.Lavalink.AddNode(ctx, cfg.ToLavalink(sessionID)); err != nil {
+				slog.Error("failed to add lavalink node, retrying in the background", slog.String("name", cfg.Name), tint.Err(err))
+				// Don't hold up the start; disgolink keeps retrying with backoff until the bot closes.
+				go b.addLavalinkNode(cfg.ToLavalink(sessionID))
+				return
 			}
 			slog.Info("connected to lavalink node", slog.String("name", cfg.Name))
 		}()
 	}
 	wg.Wait()
+}
+
+// addLavalinkNode adds a node that couldn't connect on start, retrying until it connects or the bot closes.
+func (b *Bot) addLavalinkNode(config disgolink.NodeConfig) {
+	if _, err := b.Lavalink.AddNode(b.ctx, config); err != nil {
+		if b.ctx.Err() == nil {
+			slog.Error("failed to add lavalink node", slog.String("name", config.Name), tint.Err(err))
+		}
+		return
+	}
+	slog.Info("connected to lavalink node", slog.String("name", config.Name))
 }
 
 func (b *Bot) Close() {
@@ -168,7 +187,7 @@ func (b *Bot) Close() {
 		for node := range b.Lavalink.Nodes() {
 			if err := b.Database.UpsertLavalinkNode(context.Background(), dbsqlc.UpsertLavalinkNodeParams{
 				Name:      node.Config.Name,
-				SessionID: pgtype.Text{String: node.Config.SessionID, Valid: true},
+				SessionID: pgtype.Text{String: node.SessionID(), Valid: true},
 			}); err != nil {
 				slog.Error("failed to set lavalink node session ids", tint.Err(err))
 			}

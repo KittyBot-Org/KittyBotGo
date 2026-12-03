@@ -12,7 +12,7 @@ import (
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/snowflake/v2"
 
-	"github.com/kittybot-org/kittybotgo/service/bot/res"
+	"github.com/kittybot-org/kittybotgo/service/bot/ui"
 )
 
 var utilityCommand = discord.SlashCommandCreate{
@@ -43,16 +43,16 @@ func (c *commands) OnHastebin(data discord.SlashCommandInteractionData, e *handl
 	}
 	response, err := http.Post(base+"/documents", "text/plain", strings.NewReader(data.String("text")))
 	if err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to upload the text", err))
+		return e.CreateMessage(ui.CreateErr("Failed to upload the text", err))
 	}
 	defer response.Body.Close()
 	var body struct {
 		Key string `json:"key"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&body); err != nil || body.Key == "" {
-		return e.CreateMessage(res.CreateError("Hastebin did not return a key"))
+		return e.CreateMessage(ui.CreateError("Hastebin did not return a key"))
 	}
-	return e.CreateMessage(res.Create(base + "/" + body.Key))
+	return e.CreateMessage(ui.Create(base + "/" + body.Key))
 }
 
 func (c *commands) OnTranslate(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -63,18 +63,18 @@ func (c *commands) OnTranslate(data discord.SlashCommandInteractionData, e *hand
 	endpoint := fmt.Sprintf("https://translate.google.com/translate_a/single?client=gtx&sl=%s&tl=%s&dt=t&q=%s&ie=UTF-8&oe=UTF-8", url.QueryEscape(from), url.QueryEscape(data.String("to")), url.QueryEscape(data.String("text")))
 	response, err := http.Get(endpoint)
 	if err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to translate that text", err))
+		return e.CreateMessage(ui.CreateErr("Failed to translate that text", err))
 	}
 	defer response.Body.Close()
 	payload, err := io.ReadAll(response.Body)
 	if err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to read the translation", err))
+		return e.CreateMessage(ui.CreateErr("Failed to read the translation", err))
 	}
 	text := googleTranslation(payload)
 	if text == "" {
-		return e.CreateMessage(res.CreateError("No translation was returned"))
+		return e.CreateMessage(ui.CreateError("No translation was returned"))
 	}
-	return e.CreateMessage(res.Create(text))
+	return e.CreateMessage(ui.Create(text))
 }
 
 func googleTranslation(payload []byte) string {
@@ -101,14 +101,14 @@ func googleTranslation(payload []byte) string {
 
 func (c *commands) OnStealEmote(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	if !hasPerm(e, discord.PermissionManageGuildExpressions) {
-		return e.CreateMessage(res.CreateError("You need the Manage Expressions permission"))
+		return e.CreateMessage(ui.CreateError("You need the Manage Expressions permission"))
 	}
 	imageURL, _ := data.OptString("url")
 	if imageURL == "" {
 		if id, ok := data.OptString("emote-id"); ok && id != "" {
 			parsed, err := snowflake.Parse(id)
 			if err != nil {
-				return e.CreateMessage(res.CreateError("That emote id is not valid"))
+				return e.CreateMessage(ui.CreateError("That emote id is not valid"))
 			}
 			imageURL = fmt.Sprintf("https://cdn.discordapp.com/emojis/%s.png", parsed)
 		}
@@ -119,26 +119,26 @@ func (c *commands) OnStealEmote(data discord.SlashCommandInteractionData, e *han
 		}
 	}
 	if imageURL == "" {
-		return e.CreateMessage(res.CreateError("Provide an emote, an emote id, or a URL"))
+		return e.CreateMessage(ui.CreateError("Provide an emote, an emote id, or a URL"))
 	}
 	response, err := http.Get(imageURL)
 	if err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to download that emote", err))
+		return e.CreateMessage(ui.CreateErr("Failed to download that emote", err))
 	}
 	defer response.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(response.Body, 256*1024))
 	if err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to read that emote", err))
+		return e.CreateMessage(ui.CreateErr("Failed to read that emote", err))
 	}
 	icon, err := discord.ParseIconRaw(body)
 	if err != nil {
-		return e.CreateMessage(res.CreateErr("That image is not a supported emote format", err))
+		return e.CreateMessage(ui.CreateErr("That image is not a supported emote format", err))
 	}
 	emoji, err := c.Discord.Rest.CreateEmoji(*e.GuildID(), discord.EmojiCreate{Name: data.String("name"), Image: *icon})
 	if err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to create that emote", err))
+		return e.CreateMessage(ui.CreateErr("Failed to create that emote", err))
 	}
-	return e.CreateMessage(res.Createf("Added %s", emoji.Mention()))
+	return e.CreateMessage(ui.Createf("Added %s", emoji.Mention()))
 }
 
 func emojiURL(value string) string {

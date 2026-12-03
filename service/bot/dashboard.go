@@ -87,10 +87,7 @@ func (b *Bot) withCORS(next http.Handler) http.Handler {
 
 func (b *Bot) dashboardInfo(w http.ResponseWriter, _ *http.Request) {
 	user, _ := b.Discord.Caches.SelfUser()
-	guilds := 0
-	for range b.Discord.Caches.Guilds() {
-		guilds++
-	}
+	guilds := b.Discord.Caches.GuildsLen()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id":      user.ID.String(),
 		"name":    user.Username,

@@ -20,7 +20,7 @@ import (
 
 	"github.com/kittybot-org/kittybotgo/service/bot"
 	"github.com/kittybot-org/kittybotgo/service/bot/db/dbsqlc"
-	"github.com/kittybot-org/kittybotgo/service/bot/res"
+	"github.com/kittybot-org/kittybotgo/service/bot/ui"
 )
 
 var (
@@ -52,18 +52,18 @@ func (c *commands) OnPlayerPlay(data discord.SlashCommandInteractionData, e *han
 
 	voiceState, ok := c.Discord.Caches.VoiceState(*e.GuildID(), e.User().ID)
 	if !ok {
-		return e.CreateMessage(res.CreateError("You are not in a voice channel"))
+		return e.CreateMessage(ui.CreateError("You are not in a voice channel"))
 	}
 
 	channel, _ := c.Discord.Caches.Channel(*voiceState.ChannelID)
 	selfMember, err := c.Discord.Rest.GetMember(*e.GuildID(), c.Discord.ID())
 	if err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to get current member", err))
+		return e.CreateMessage(ui.CreateErr("Failed to get current member", err))
 	}
 
 	perms := c.Discord.Caches.MemberPermissionsInChannel(channel, *selfMember)
 	if !perms.Has(discord.PermissionConnect) || !perms.Has(discord.PermissionSpeak) {
-		return e.CreateMessage(res.CreateError("I don't have permission to join or speak in the channel"))
+		return e.CreateMessage(ui.CreateError("I don't have permission to join or speak in the channel"))
 	}
 
 	player := c.Lavalink.Player(*e.GuildID())
@@ -76,67 +76,68 @@ func (c *commands) OnPlayerPlay(data discord.SlashCommandInteractionData, e *han
 	case "liked_track":
 		row, err := c.Database.GetLikedTrack(e.Ctx, int64(id))
 		if err != nil {
-			_, err = e.UpdateInteractionResponse(res.UpdateErr("Failed to get liked song", err))
+			_, err = e.UpdateInteractionResponse(ui.UpdateErr("Failed to get liked song", err))
 			return err
 		}
 		track, err := decodeTrack(row.Track)
 		if err != nil {
-			_, err = e.UpdateInteractionResponse(res.UpdateErr("Failed to get liked song", err))
+			_, err = e.UpdateInteractionResponse(ui.UpdateErr("Failed to get liked song", err))
 			return err
 		}
-		return c.handleTracks(e, *voiceState.ChannelID, track)
+		track = refreshTrack(e.Ctx, player.Node, track)
+		return c.handleTracks(e, *voiceState.ChannelID, "", track)
 
 	case "playlist":
-		_, playlistTracks, err := c.Database.LoadPlaylist(e.Ctx, int64(id))
+		playlist, playlistTracks, err := c.Database.LoadPlaylist(e.Ctx, int64(id))
 		if err != nil {
-			_, err = e.UpdateInteractionResponse(res.UpdateErr("Failed to get playlist", err))
+			_, err = e.UpdateInteractionResponse(ui.UpdateErr("Failed to get playlist", err))
 			return err
 		}
-		return c.handleTracks(e, *voiceState.ChannelID, playlistTracks...)
+		return c.handleTracks(e, *voiceState.ChannelID, fmt.Sprintf(" from playlist `%s`", playlist.Name), playlistTracks...)
 
 	case "play_history":
 		row, err := c.Database.GetPlayHistoryTrack(e.Ctx, int64(id))
 		if err != nil {
-			_, err = e.UpdateInteractionResponse(res.UpdateErr("Failed to get play history song", err))
+			_, err = e.UpdateInteractionResponse(ui.UpdateErr("Failed to get play history song", err))
 			return err
 		}
 		track, err := decodeTrack(row.Track)
 		if err != nil {
-			_, err = e.UpdateInteractionResponse(res.UpdateErr("Failed to get play history song", err))
+			_, err = e.UpdateInteractionResponse(ui.UpdateErr("Failed to get play history song", err))
 			return err
 		}
-		return c.handleTracks(e, *voiceState.ChannelID, track)
+		track = refreshTrack(e.Ctx, player.Node, track)
+		return c.handleTracks(e, *voiceState.ChannelID, "", track)
 	}
 
 	var loadErr error
 	player.Node.Rest.LoadTracksHandler(e.Ctx, query, disgolink.NewTrackLoadingResultHandler(
 		func(track lavalink.Track) {
-			loadErr = c.handleTracks(e, *voiceState.ChannelID, track)
+			loadErr = c.handleTracks(e, *voiceState.ChannelID, "", track)
 		},
 		func(playlist lavalink.Playlist) {
-			loadErr = c.handleTracks(e, *voiceState.ChannelID, playlist.Tracks...)
+			playlistType, name := ui.FormatPlaylist(playlist)
+			loadErr = c.handleTracks(e, *voiceState.ChannelID, fmt.Sprintf(" from %s %s", playlistType, name), playlist.Tracks...)
 		},
 		func(tracks []lavalink.Track) {
-			loadErr = c.handleTracks(e, *voiceState.ChannelID, tracks[0])
+			loadErr = c.handleTracks(e, *voiceState.ChannelID, "", tracks[0])
 		},
 		func() {
-			_, loadErr = e.UpdateInteractionResponse(res.UpdateError("No results found for %s", query))
+			_, loadErr = e.UpdateInteractionResponse(ui.UpdateError("No results found for %s", query))
 		},
 		func(err error) {
-			_, loadErr = e.UpdateInteractionResponse(res.UpdateErr("An error occurred", err))
+			_, loadErr = e.UpdateInteractionResponse(ui.UpdateErr("Failed to load `%s`", err, query))
 		},
 	))
 
 	return loadErr
 }
 
-func (c *commands) handleTracks(e *handler.CommandEvent, channelID snowflake.ID, tracks ...lavalink.Track) error {
-	_, ok := c.Discord.Caches.VoiceState(*e.GuildID(), e.ApplicationID())
-	if !ok {
-		if err := c.Discord.UpdateVoiceState(context.Background(), *e.GuildID(), &channelID, false, false); err != nil {
-			_, err = e.UpdateInteractionResponse(res.UpdateErr("An error occurred", err))
-			return err
-		}
+// handleTracks queues tracks and replies with the player. source describes where the tracks came from, e.g. " from album `x`".
+func (c *commands) handleTracks(e *handler.CommandEvent, channelID snowflake.ID, source string, tracks ...lavalink.Track) error {
+	if err := c.connectVoice(e, channelID); err != nil {
+		_, err = e.UpdateInteractionResponse(ui.UpdateErr("Failed to join the voice channel", err))
+		return err
 	}
 
 	userData, _ := json.Marshal(bot.UserData{
@@ -154,22 +155,8 @@ func (c *commands) handleTracks(e *handler.CommandEvent, channelID snowflake.ID,
 	player := c.Lavalink.Player(*e.GuildID())
 	track, err := lavaqueue.AddQueueTracks(e.Ctx, player.Node, *e.GuildID(), queueTracks)
 	if err != nil {
-		_, err = e.UpdateInteractionResponse(res.UpdateErr("An error occurred playing the song", err))
+		_, err = e.UpdateInteractionResponse(ui.UpdateErr("An error occurred playing the song", err))
 		return err
-	}
-
-	var (
-		content     string
-		likeButton  bool
-		tracksCount = len(tracks)
-	)
-	if track != nil {
-		content = fmt.Sprintf("▶ Playing: %s", res.FormatTrack(*track, 0))
-		likeButton = true
-		tracksCount--
-	}
-	if len(tracks) > 0 {
-		content += fmt.Sprintf("\nAdded %d songs to the queue", tracksCount)
 	}
 
 	go func() {
@@ -178,7 +165,7 @@ func (c *commands) handleTracks(e *handler.CommandEvent, channelID snowflake.ID,
 		}
 	}()
 
-	_, err = e.UpdateInteractionResponse(res.UpdatePlayer(content, likeButton))
+	_, err = e.UpdateInteractionResponse(ui.UpdatePlayer(queued(track, tracks, source)))
 	return err
 }
 
@@ -203,7 +190,7 @@ func (c *commands) OnPlayerPlayAutocomplete(e *handler.AutocompleteEvent) error 
 	choices := make([]discord.AutocompleteChoice, 0, 25)
 	if limit == 24 {
 		choices = append(choices, discord.AutocompleteChoiceString{
-			Name:  res.Trim(fmt.Sprintf("🔎 %s", query), 100),
+			Name:  ui.Trim(fmt.Sprintf("🔎 %s", query), 100),
 			Value: query,
 		})
 	}
@@ -220,7 +207,7 @@ func (c *commands) OnPlayerPlayAutocomplete(e *handler.AutocompleteEvent) error 
 		}
 
 		choices = append(choices, discord.AutocompleteChoiceString{
-			Name:  res.Trim(prefix+playName(track.Name), 100),
+			Name:  ui.Trim(prefix+playName(track.Name), 100),
 			Value: fmt.Sprintf("%s:%d", track.Type, track.ID),
 		})
 	}

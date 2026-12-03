@@ -8,7 +8,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
 
-	"github.com/kittybot-org/kittybotgo/service/bot/res"
+	"github.com/kittybot-org/kittybotgo/service/bot/ui"
 )
 
 var nekoCommand = discord.SlashCommandCreate{
@@ -83,18 +83,20 @@ func (c *commands) OnNeko(data discord.SlashCommandInteractionData, e *handler.C
 	}
 	if rating == "nsfw" {
 		if err := c.Database.EnsureGuild(e.Ctx, int64(*e.GuildID())); err != nil {
-			return e.CreateMessage(res.CreateError("NSFW commands are disabled in this guild"))
+			return e.CreateMessage(ui.CreateError("NSFW commands are disabled in this guild"))
 		}
 		settings, err := c.Database.GetGuild(e.Ctx, int64(*e.GuildID()))
 		if err != nil || !settings.NsfwEnabled {
-			return e.CreateMessage(res.CreateError("NSFW commands are disabled in this guild"))
+			return e.CreateMessage(ui.CreateError("NSFW commands are disabled in this guild"))
 		}
 	}
 	link, err := fetchNeko(rating, name, kind)
 	if err != nil {
-		return e.CreateMessage(res.CreateErr("Failed to fetch an image", err))
+		return e.CreateMessage(ui.CreateErr("Failed to fetch an image", err))
 	}
-	return e.CreateMessage(discord.MessageCreate{Embeds: []discord.Embed{{Image: &discord.EmbedResource{URL: link}, Color: res.PrimaryColor}}})
+	return e.CreateMessage(ui.CreateComponents(ui.Container(ui.PrimaryColor,
+		discord.NewMediaGallery(discord.MediaGalleryItem{Media: discord.UnfurledMediaItem{URL: link}}),
+	)))
 }
 
 func splitNeko(value string) [3]string {

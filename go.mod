@@ -3,11 +3,12 @@ module github.com/kittybot-org/kittybotgo
 go 1.27.4
 
 require (
-	github.com/disgoorg/disgo v0.20.1-0.20261202201236-e78ae4fb5e62
-	github.com/disgoorg/disgolink/v4 v4.0.0-20260901174616-89f7a7fecb6e
+	github.com/disgoorg/disgo v0.20.1-0.20261203013804-666ea7728d59
+	github.com/disgoorg/disgolink/v4 v4.0.0-20261203013156-5ea33906cdbf
 	github.com/disgoorg/json v1.2.0
 	github.com/disgoorg/json/v2 v2.0.0
-	github.com/disgoorg/lavaqueue-plugin v0.0.0-20261123234408-f38ad44edb9c
+	github.com/disgoorg/lavaqueue-plugin v0.0.0-20261203015210-b4996c1d0346
+	github.com/disgoorg/lavasrc-plugin v1.0.1-0.20250427211544-8f821a5e8078
 	github.com/disgoorg/omit v1.0.0
 	github.com/disgoorg/snowflake/v2 v2.0.3
 	github.com/exaring/otelpgx v0.13.0
