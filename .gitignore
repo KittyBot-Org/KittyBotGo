@@ -1,4 +1,5 @@
 .idea/
 config.toml
+config.gateway.toml
 go.work
 go.work.sum

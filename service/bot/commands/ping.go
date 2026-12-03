@@ -4,7 +4,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
 
-	"github.com/KittyBot-Org/KittyBotGo/service/bot/res"
+	"github.com/kittybot-org/kittybotgo/service/bot/ui"
 )
 
 var pingCommand = discord.SlashCommandCreate{
@@ -13,5 +13,5 @@ var pingCommand = discord.SlashCommandCreate{
 }
 
 func (c *commands) OnPing(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	return e.CreateMessage(res.Create("Pong!"))
+	return e.CreateMessage(ui.Create("Pong!"))
 }
